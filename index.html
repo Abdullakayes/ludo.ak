@@ -664,6 +664,10 @@
     <div class="modal">
       <h2>🎲 গেম ও টুর্নামেন্ট সেটআপ</h2>
       <div class="mode-group">
+        <button class="mode-btn" data-mode="vs_bot">
+          <strong>🤖 বনাম কম্পিউটার (১ প্লেয়ার)</strong>
+          <span>আপনি (লাল) বনাম কম্পিউটার (হলুদ)</span>
+        </button>
         <button class="mode-btn active" data-mode="4p">
           <strong>৪ জন প্লেয়ার (ফ্রি-ফর-অল)</strong>
           <span>৪ বন্ধু আলাদাভাবে নিজের জন্য খেলবে</span>
@@ -741,7 +745,7 @@
 
 <script>
 (() => {
-  // --- Custom Offline Sound Effects ("আতঙ্ক" on 6, "বোম্বলা" on capture) ---
+  // --- Voice Pronunciation ("আতঙ্ক" on 6, "বোম্বলা" on capture) + Light Clicks ---
   let soundOn = true;
   const AudioCtx = window.AudioContext || window.webkitAudioContext;
   let audioCtx = null;
@@ -757,116 +761,65 @@
     }
   }
 
-  function playTone(freq, type, duration, delay = 0, vol = 0.15) {
+  function playClick(freq = 500, duration = 0.05, vol = 0.08) {
     const ctx = ensureAudio();
     if (!ctx) return;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(freq, ctx.currentTime + delay);
-    gain.gain.setValueAtTime(vol, ctx.currentTime + delay);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + delay + duration);
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, ctx.currentTime);
+    gain.gain.setValueAtTime(vol, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration);
     osc.connect(gain);
     gain.connect(ctx.destination);
-    osc.start(ctx.currentTime + delay);
-    osc.stop(ctx.currentTime + delay + duration);
+    osc.start(ctx.currentTime);
+    osc.stop(ctx.currentTime + duration);
+  }
+
+  function speakWord(text, pitch = 1.0, rate = 1.0) {
+    if (!soundOn) return;
+    try {
+      if (!('speechSynthesis' in window)) return;
+      window.speechSynthesis.cancel();
+
+      const utter = new SpeechSynthesisUtterance(text);
+      const voices = window.speechSynthesis.getVoices();
+      const bnVoice = voices.find(v => v.lang && v.lang.toLowerCase().startsWith('bn'));
+      if (bnVoice) {
+        utter.voice = bnVoice;
+        utter.lang = bnVoice.lang;
+      } else {
+        utter.lang = 'bn-BD';
+      }
+      utter.pitch = pitch;
+      utter.rate = rate;
+      utter.volume = 1.0;
+      window.speechSynthesis.speak(utter);
+    } catch (e) {}
+  }
+
+  if ('speechSynthesis' in window) {
+    window.speechSynthesis.getVoices();
+    window.speechSynthesis.onvoiceschanged = () => window.speechSynthesis.getVoices();
   }
 
   const sfx = {
-    roll: () => {
-      for (let i = 0; i < 4; i++) playTone(260 + i * 70, 'triangle', 0.05, i * 0.04, 0.12);
-    },
-    step: () => playTone(520, 'sine', 0.07, 0, 0.12),
-
-    // ৬ উঠলে: "আতঙ্ক"
-    six: () => {
-      const ctx = ensureAudio();
-      if (!ctx) return;
-      const now = ctx.currentTime;
-
-      const osc1 = ctx.createOscillator();
-      const osc2 = ctx.createOscillator();
-      const vibrato = ctx.createOscillator();
-      const vibGain = ctx.createGain();
-      const gain = ctx.createGain();
-
-      osc1.type = 'sawtooth';
-      osc2.type = 'square';
-      osc1.frequency.setValueAtTime(195, now);
-      osc2.frequency.setValueAtTime(276, now);
-
-      vibrato.type = 'sine';
-      vibrato.frequency.setValueAtTime(24, now);
-      vibGain.gain.setValueAtTime(14, now);
-      vibrato.connect(vibGain);
-      vibGain.connect(osc1.frequency);
-      vibGain.connect(osc2.frequency);
-
-      gain.gain.setValueAtTime(0.01, now);
-      gain.gain.linearRampToValueAtTime(0.22, now + 0.05);
-      gain.gain.setValueAtTime(0.2, now + 0.28);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.52);
-
-      osc1.connect(gain);
-      osc2.connect(gain);
-      gain.connect(ctx.destination);
-
-      vibrato.start(now);
-      osc1.start(now);
-      osc2.start(now);
-
-      vibrato.stop(now + 0.54);
-      osc1.stop(now + 0.54);
-      osc2.stop(now + 0.54);
-    },
-
-    // ঘুঁটি কাটলে: "বোম্বলা"
-    capture: () => {
-      const ctx = ensureAudio();
-      if (!ctx) return;
-      const now = ctx.currentTime;
-
-      const boomOsc = ctx.createOscillator();
-      const boomGain = ctx.createGain();
-      boomOsc.type = 'sine';
-      boomOsc.frequency.setValueAtTime(160, now);
-      boomOsc.frequency.exponentialRampToValueAtTime(34, now + 0.36);
-      boomGain.gain.setValueAtTime(0.35, now);
-      boomGain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
-      boomOsc.connect(boomGain);
-      boomGain.connect(ctx.destination);
-      boomOsc.start(now);
-      boomOsc.stop(now + 0.4);
-
-      const wobOsc = ctx.createOscillator();
-      const wobGain = ctx.createGain();
-      wobOsc.type = 'sawtooth';
-      wobOsc.frequency.setValueAtTime(310, now + 0.06);
-      wobOsc.frequency.linearRampToValueAtTime(140, now + 0.22);
-      wobOsc.frequency.linearRampToValueAtTime(220, now + 0.32);
-      wobOsc.frequency.exponentialRampToValueAtTime(75, now + 0.52);
-
-      wobGain.gain.setValueAtTime(0.22, now + 0.06);
-      wobGain.gain.exponentialRampToValueAtTime(0.001, now + 0.54);
-      wobOsc.connect(wobGain);
-      wobGain.connect(ctx.destination);
-      wobOsc.start(now + 0.06);
-      wobOsc.stop(now + 0.56);
-    },
-
-    home: () => {
-      playTone(587, 'sine', 0.12, 0, 0.15);
-      playTone(880, 'sine', 0.22, 0.1, 0.15);
-    },
-    win: () => {
-      [523, 659, 784, 1046].forEach((f, idx) => playTone(f, 'triangle', 0.22, idx * 0.13, 0.16));
-    }
+    roll: () => playClick(340, 0.04, 0.07),
+    step: () => playClick(560, 0.05, 0.08),
+    six: () => speakWord('আতঙ্ক', 1.15, 0.95),
+    capture: () => speakWord('বোম্বলা', 1.2, 1.0),
+    home: () => playClick(780, 0.12, 0.12),
+    win: () => playClick(880, 0.2, 0.14)
   };
 
   document.getElementById('soundBtn').onclick = () => {
     soundOn = !soundOn;
     document.getElementById('soundBtn').textContent = soundOn ? '🔊' : '🔇';
-    if (soundOn) ensureAudio();
+    if (!soundOn && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    } else if (soundOn) {
+      ensureAudio();
+    }
   };
 
   // --- Offline Leaderboard Storage ---
@@ -965,6 +918,7 @@
   let selectedMode = '4p';
   let currentMatchType = '4p';
   let activePlayers = [0, 1, 2, 3];
+  let botPlayers = new Set();
   let playerNames = ['বন্ধু ১', 'বন্ধু ২', 'বন্ধু ৩', 'বন্ধু ৪'];
   let turnIdx = 0;
   let diceValue = null;
@@ -981,12 +935,19 @@
       btn.classList.add('active');
       selectedMode = btn.dataset.mode;
 
-      const is2p = selectedMode === '2p';
+      const isVsBot = selectedMode === 'vs_bot';
+      const is2p = selectedMode === '2p' || isVsBot;
       const isTeamTourney = selectedMode === 'tourney_2v2';
       document.getElementById('in-1').disabled = is2p;
       document.getElementById('in-3').disabled = is2p;
+      document.getElementById('in-2').disabled = isVsBot;
 
-      if (isTeamTourney) {
+      if (isVsBot) {
+        document.getElementById('lbl-0').innerHTML = '<span class="dot" style="background:var(--red)"></span> আপনি (লাল)';
+        document.getElementById('lbl-2').innerHTML = '<span class="dot" style="background:var(--yellow)"></span> প্রতিপক্ষ (হলুদ)';
+        document.getElementById('in-0').value = 'আপনি';
+        document.getElementById('in-2').value = 'কম্পিউটার 🤖';
+      } else if (isTeamTourney) {
         document.getElementById('lbl-0').innerHTML = '<span class="dot" style="background:var(--red)"></span> টিম ১ (২ বন্ধু)';
         document.getElementById('lbl-1').innerHTML = '<span class="dot" style="background:var(--green)"></span> টিম ২ (২ বন্ধু)';
         document.getElementById('lbl-2').innerHTML = '<span class="dot" style="background:var(--yellow)"></span> টিম ৩ (২ বন্ধু)';
@@ -1028,8 +989,18 @@
     }
 
     document.getElementById('setupModal').classList.add('hidden');
+    botPlayers.clear();
 
-    if (selectedMode === 'tourney_1v1' || selectedMode === 'tourney_2v2') {
+    if (selectedMode === 'vs_bot') {
+      tourney = null;
+      document.getElementById('bracketViewBtn').style.display = 'none';
+      document.getElementById('tourneyStrip').classList.add('hidden');
+      playerNames = [entries[0] || 'আপনি', '', entries[2] || 'কম্পিউটার 🤖', ''];
+      botPlayers.add(2);
+      currentMatchType = '2p';
+      setupBoardPlayers();
+      initGame();
+    } else if (selectedMode === 'tourney_1v1' || selectedMode === 'tourney_2v2') {
       const shuffled = [...entries].sort(() => Math.random() - 0.5);
       tourney = {
         type: selectedMode,
@@ -1107,7 +1078,9 @@
   function setupBoardPlayers() {
     if (currentMatchType === '2p') {
       activePlayers = [0, 2];
-      document.getElementById('modeIndicator').textContent = tourney ? 'টুর্নামেন্ট (১v১)' : 'মোড: ২ জন';
+      document.getElementById('modeIndicator').textContent = botPlayers.size > 0
+        ? 'মোড: বনাম কম্পিউটার'
+        : (tourney ? 'টুর্নামেন্ট (১v১)' : 'মোড: ২ জন');
     } else if (currentMatchType === '2v2') {
       activePlayers = [0, 1, 2, 3];
       document.getElementById('modeIndicator').textContent = tourney ? 'টিম টুর্নামেন্ট' : 'মোড: ২ জোড়া';
@@ -1174,9 +1147,55 @@
     return valid;
   }
 
+  function canCaptureAt(player, nextPos) {
+    if (nextPos < 0 || nextPos > 50) return false;
+    const globalIdx = getGlobalTrackIndex(player, nextPos);
+    if (SAFE_INDICES.has(globalIdx)) return false;
+    for (let otherP of activePlayers) {
+      if (otherP === player) continue;
+      if (currentMatchType === '2v2' && otherP === getPartner(player)) continue;
+      for (let otherTok of tokens[otherP]) {
+        if (otherTok.pos >= 0 && otherTok.pos <= 50) {
+          if (getGlobalTrackIndex(otherP, otherTok.pos) === globalIdx) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  function chooseBestBotMove(validMoves, roll) {
+    let bestTok = validMoves[0];
+    let bestScore = -9999;
+
+    for (const tok of validMoves) {
+      let score = 0;
+      if (tok.pos === -1 && roll === 6) {
+        score += 75;
+      } else {
+        const nextPos = tok.pos + roll;
+        if (nextPos === 56) score += 120;
+        if (canCaptureAt(tok.player, nextPos)) score += 140;
+        if (nextPos >= 0 && nextPos <= 50 && SAFE_INDICES.has(getGlobalTrackIndex(tok.player, nextPos))) {
+          score += 45;
+        }
+        if (tok.pos === 0 && !canCaptureAt(tok.player, nextPos)) {
+          score -= 10;
+        }
+        score += nextPos;
+      }
+      score += Math.random() * 8;
+      if (score > bestScore) {
+        bestScore = score;
+        bestTok = tok;
+      }
+    }
+    return bestTok;
+  }
+
   for (let p = 0; p < 4; p++) {
     document.getElementById(`dice-${p}`).onclick = () => {
       const currentPlayer = activePlayers[turnIdx];
+      if (botPlayers.has(currentPlayer)) return;
       if (p !== currentPlayer || !waitingForRoll || isAnimating) return;
       rollDice(currentPlayer);
     };
@@ -1223,6 +1242,13 @@
       return;
     }
 
+    if (botPlayers.has(player)) {
+      setStatus(`${playerNames[player]}-এর ${diceValue} উঠেছে${sixAlert} — চাল দিচ্ছে...`);
+      const chosen = chooseBestBotMove(validMoves, diceValue);
+      setTimeout(() => executeMove(chosen), 520);
+      return;
+    }
+
     const uniquePositions = new Set(validMoves.map(t => t.pos));
     if (uniquePositions.size === 1) {
       setStatus(`${playerNames[player]}-এর ${diceValue} উঠেছে${sixAlert}${helpingText}`);
@@ -1247,7 +1273,6 @@
       renderTokens();
       await sleep(340);
     } else {
-      // Slower step-by-step movement (320ms per step)
       for (let s = 0; s < diceValue; s++) {
         tok.pos++;
         sfx.step();
@@ -1282,17 +1307,16 @@
           bonusTurn = true;
           setStatus(`💥 বোম্বলা! ${playerNames[currentPlayer]} ঘুঁটি কেটেছে — ঘরে ফিরছে...`);
 
-          // Highlight captured tokens briefly before returning slowly to base
           victims.forEach(v => capturingTokenKeys.add(`${v.player}-${v.id}`));
           renderTokens();
-          await sleep(420);
+          await sleep(450);
 
           victims.forEach(v => {
             v.pos = -1;
             capturingTokenKeys.delete(`${v.player}-${v.id}`);
           });
           renderTokens();
-          await sleep(680);
+          await sleep(700);
         }
       }
     }
@@ -1417,13 +1441,21 @@
 
       sub.textContent = `ঘরে: ${finishedCount}/৪`;
       card.classList.toggle('active', p === currentPlayer);
-      diceBtn.classList.toggle('can-roll', p === currentPlayer && waitingForRoll);
+      diceBtn.classList.toggle('can-roll', p === currentPlayer && waitingForRoll && !botPlayers.has(p));
     }
 
     if (waitingForRoll) {
-      const target = getControllablePlayer(currentPlayer);
-      const extra = target !== currentPlayer ? ` (${playerNames[target]}-এর হয়ে)` : '';
-      setStatus(`${playerNames[currentPlayer]}-এর চাল${extra} — ছক্কায় চাপ দাও`);
+      if (botPlayers.has(currentPlayer)) {
+        setStatus(`${playerNames[currentPlayer]} ছক্কা দিচ্ছে...`);
+        setTimeout(() => {
+          const stillBotTurn = activePlayers[turnIdx] === currentPlayer && waitingForRoll && !isAnimating;
+          if (stillBotTurn) rollDice(currentPlayer);
+        }, 650);
+      } else {
+        const target = getControllablePlayer(currentPlayer);
+        const extra = target !== currentPlayer ? ` (${playerNames[target]}-এর হয়ে)` : '';
+        setStatus(`${playerNames[currentPlayer]}-এর চাল${extra} — ছক্কায় চাপ দাও`);
+      }
     }
   }
 
