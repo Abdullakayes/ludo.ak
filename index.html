@@ -487,7 +487,7 @@
     border: 2px solid #fff;
     box-shadow: 0 2px 5px rgba(0,0,0,0.55);
     transform: translate(-50%, -50%);
-    transition: top 0.18s ease, left 0.18s ease, transform 0.15s ease;
+    transition: top 0.32s ease, left 0.32s ease, transform 0.2s ease, opacity 0.3s ease;
     pointer-events: auto;
     cursor: default;
     display: flex;
@@ -507,6 +507,12 @@
   .token.green { background: radial-gradient(circle at 30% 30%, #4ade80, #16a34a); }
   .token.yellow { background: radial-gradient(circle at 30% 30%, #facc15, #ca8a04); }
   .token.blue { background: radial-gradient(circle at 30% 30%, #60a5fa, #2563eb); }
+
+  .token.captured-anim {
+    transform: translate(-50%, -50%) scale(1.45) rotate(180deg);
+    opacity: 0.45;
+    z-index: 25;
+  }
 
   .token.movable {
     cursor: pointer;
@@ -735,40 +741,132 @@
 
 <script>
 (() => {
-  // --- Offline Sound Effects ---
+  // --- Custom Offline Sound Effects ("আতঙ্ক" on 6, "বোম্বলা" on capture) ---
   let soundOn = true;
   const AudioCtx = window.AudioContext || window.webkitAudioContext;
   let audioCtx = null;
 
-  function playTone(freq, type, duration, delay = 0) {
-    if (!soundOn) return;
+  function ensureAudio() {
+    if (!soundOn) return null;
     try {
       if (!audioCtx) audioCtx = new AudioCtx();
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.type = type;
-      osc.frequency.setValueAtTime(freq, audioCtx.currentTime + delay);
-      gain.gain.setValueAtTime(0.15, audioCtx.currentTime + delay);
-      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + delay + duration);
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      osc.start(audioCtx.currentTime + delay);
-      osc.stop(audioCtx.currentTime + delay + duration);
-    } catch (e) {}
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      return audioCtx;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function playTone(freq, type, duration, delay = 0, vol = 0.15) {
+    const ctx = ensureAudio();
+    if (!ctx) return;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, ctx.currentTime + delay);
+    gain.gain.setValueAtTime(vol, ctx.currentTime + delay);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + delay + duration);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(ctx.currentTime + delay);
+    osc.stop(ctx.currentTime + delay + duration);
   }
 
   const sfx = {
-    roll: () => { for (let i = 0; i < 4; i++) playTone(260 + i * 70, 'triangle', 0.05, i * 0.04); },
-    step: () => playTone(520, 'sine', 0.07),
-    six: () => { playTone(523, 'triangle', 0.12, 0); playTone(659, 'triangle', 0.12, 0.09); playTone(784, 'triangle', 0.18, 0.18); },
-    capture: () => { playTone(400, 'sawtooth', 0.12, 0); playTone(220, 'sawtooth', 0.25, 0.1); },
-    home: () => { playTone(587, 'sine', 0.12, 0); playTone(880, 'sine', 0.22, 0.1); },
-    win: () => { [523, 659, 784, 1046].forEach((f, idx) => playTone(f, 'triangle', 0.22, idx * 0.13)); }
+    roll: () => {
+      for (let i = 0; i < 4; i++) playTone(260 + i * 70, 'triangle', 0.05, i * 0.04, 0.12);
+    },
+    step: () => playTone(520, 'sine', 0.07, 0, 0.12),
+
+    // ৬ উঠলে: "আতঙ্ক"
+    six: () => {
+      const ctx = ensureAudio();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+
+      const osc1 = ctx.createOscillator();
+      const osc2 = ctx.createOscillator();
+      const vibrato = ctx.createOscillator();
+      const vibGain = ctx.createGain();
+      const gain = ctx.createGain();
+
+      osc1.type = 'sawtooth';
+      osc2.type = 'square';
+      osc1.frequency.setValueAtTime(195, now);
+      osc2.frequency.setValueAtTime(276, now);
+
+      vibrato.type = 'sine';
+      vibrato.frequency.setValueAtTime(24, now);
+      vibGain.gain.setValueAtTime(14, now);
+      vibrato.connect(vibGain);
+      vibGain.connect(osc1.frequency);
+      vibGain.connect(osc2.frequency);
+
+      gain.gain.setValueAtTime(0.01, now);
+      gain.gain.linearRampToValueAtTime(0.22, now + 0.05);
+      gain.gain.setValueAtTime(0.2, now + 0.28);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.52);
+
+      osc1.connect(gain);
+      osc2.connect(gain);
+      gain.connect(ctx.destination);
+
+      vibrato.start(now);
+      osc1.start(now);
+      osc2.start(now);
+
+      vibrato.stop(now + 0.54);
+      osc1.stop(now + 0.54);
+      osc2.stop(now + 0.54);
+    },
+
+    // ঘুঁটি কাটলে: "বোম্বলা"
+    capture: () => {
+      const ctx = ensureAudio();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+
+      const boomOsc = ctx.createOscillator();
+      const boomGain = ctx.createGain();
+      boomOsc.type = 'sine';
+      boomOsc.frequency.setValueAtTime(160, now);
+      boomOsc.frequency.exponentialRampToValueAtTime(34, now + 0.36);
+      boomGain.gain.setValueAtTime(0.35, now);
+      boomGain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+      boomOsc.connect(boomGain);
+      boomGain.connect(ctx.destination);
+      boomOsc.start(now);
+      boomOsc.stop(now + 0.4);
+
+      const wobOsc = ctx.createOscillator();
+      const wobGain = ctx.createGain();
+      wobOsc.type = 'sawtooth';
+      wobOsc.frequency.setValueAtTime(310, now + 0.06);
+      wobOsc.frequency.linearRampToValueAtTime(140, now + 0.22);
+      wobOsc.frequency.linearRampToValueAtTime(220, now + 0.32);
+      wobOsc.frequency.exponentialRampToValueAtTime(75, now + 0.52);
+
+      wobGain.gain.setValueAtTime(0.22, now + 0.06);
+      wobGain.gain.exponentialRampToValueAtTime(0.001, now + 0.54);
+      wobOsc.connect(wobGain);
+      wobGain.connect(ctx.destination);
+      wobOsc.start(now + 0.06);
+      wobOsc.stop(now + 0.56);
+    },
+
+    home: () => {
+      playTone(587, 'sine', 0.12, 0, 0.15);
+      playTone(880, 'sine', 0.22, 0.1, 0.15);
+    },
+    win: () => {
+      [523, 659, 784, 1046].forEach((f, idx) => playTone(f, 'triangle', 0.22, idx * 0.13, 0.16));
+    }
   };
 
   document.getElementById('soundBtn').onclick = () => {
     soundOn = !soundOn;
     document.getElementById('soundBtn').textContent = soundOn ? '🔊' : '🔇';
+    if (soundOn) ensureAudio();
   };
 
   // --- Offline Leaderboard Storage ---
@@ -865,7 +963,7 @@
 
   // --- Game & Tournament State ---
   let selectedMode = '4p';
-  let currentMatchType = '4p'; // '4p' | '2v2' | '2p'
+  let currentMatchType = '4p';
   let activePlayers = [0, 1, 2, 3];
   let playerNames = ['বন্ধু ১', 'বন্ধু ২', 'বন্ধু ৩', 'বন্ধু ৪'];
   let turnIdx = 0;
@@ -874,11 +972,9 @@
   let isAnimating = false;
   let rankings = [];
   let tokens = [];
-
-  // Tournament State
   let tourney = null;
+  let capturingTokenKeys = new Set();
 
-  // Mode Selection UI
   document.querySelectorAll('.mode-btn').forEach(btn => {
     btn.onclick = () => {
       document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
@@ -924,6 +1020,7 @@
   };
 
   document.getElementById('startGameBtn').onclick = () => {
+    ensureAudio();
     const entries = [];
     for (let i = 0; i < 4; i++) {
       const val = document.getElementById(`in-${i}`).value.trim();
@@ -933,11 +1030,10 @@
     document.getElementById('setupModal').classList.add('hidden');
 
     if (selectedMode === 'tourney_1v1' || selectedMode === 'tourney_2v2') {
-      // Shuffle participants randomly for fair semi-finals
       const shuffled = [...entries].sort(() => Math.random() - 0.5);
       tourney = {
-        type: selectedMode, // 'tourney_1v1' or 'tourney_2v2'
-        stage: 0, // 0 = Semi 1, 1 = Semi 2, 2 = Final, 3 = Finished
+        type: selectedMode,
+        stage: 0,
         matches: [
           { title: 'সেমিফাইনাল ১', p1: shuffled[0], p2: shuffled[1], winner: null },
           { title: 'সেমিফাইনাল ২', p1: shuffled[2], p2: shuffled[3], winner: null },
@@ -1001,7 +1097,6 @@
       currentMatchType = '2p';
       playerNames = [match.p1, '', match.p2, ''];
     } else {
-      // Team 1 (Red + Yellow) vs Team 2 (Green + Blue)
       currentMatchType = '2v2';
       playerNames = [`${match.p1} (১)`, `${match.p2} (১)`, `${match.p1} (২)`, `${match.p2} (২)`];
     }
@@ -1024,6 +1119,7 @@
 
   function initGame() {
     tokens = [];
+    capturingTokenKeys.clear();
     for (let p = 0; p < 4; p++) {
       const pTokens = [];
       for (let t = 0; t < 4; t++) pTokens.push({ player: p, id: t, pos: -1 });
@@ -1087,6 +1183,7 @@
   }
 
   function rollDice(player) {
+    ensureAudio();
     isAnimating = true;
     waitingForRoll = false;
     sfx.roll();
@@ -1115,23 +1212,24 @@
     const validMoves = getValidMoves(player, diceValue);
     const targetPlayer = getControllablePlayer(player);
     const helpingText = targetPlayer !== player ? ` (${playerNames[targetPlayer]}-এর ঘুঁটি)` : '';
+    const sixAlert = diceValue === 6 ? ' 😱 আতঙ্ক!' : '';
 
     if (validMoves.length === 0) {
-      setStatus(`${playerNames[player]}-এর ${diceValue} উঠেছে — কোনো চাল নেই!`);
+      setStatus(`${playerNames[player]}-এর ${diceValue} উঠেছে${sixAlert} — কোনো চাল নেই!`);
       setTimeout(() => {
         isAnimating = false;
         nextTurn(false);
-      }, 900);
+      }, 950);
       return;
     }
 
     const uniquePositions = new Set(validMoves.map(t => t.pos));
     if (uniquePositions.size === 1) {
-      setStatus(`${playerNames[player]}-এর ${diceValue} উঠেছে${helpingText}`);
-      setTimeout(() => executeMove(validMoves[0]), 350);
+      setStatus(`${playerNames[player]}-এর ${diceValue} উঠেছে${sixAlert}${helpingText}`);
+      setTimeout(() => executeMove(validMoves[0]), 400);
     } else {
       isAnimating = false;
-      setStatus(`${playerNames[player]}-এর ${diceValue} উঠেছে — ঘুঁটি বাছাই করো${helpingText}`);
+      setStatus(`${playerNames[player]}-এর ${diceValue} উঠেছে${sixAlert} — ঘুঁটি বাছাই করো${helpingText}`);
       renderTokens(validMoves);
     }
   }
@@ -1147,13 +1245,14 @@
       tok.pos = 0;
       sfx.step();
       renderTokens();
-      await sleep(220);
+      await sleep(340);
     } else {
+      // Slower step-by-step movement (320ms per step)
       for (let s = 0; s < diceValue; s++) {
         tok.pos++;
         sfx.step();
         renderTokens();
-        await sleep(160);
+        await sleep(320);
       }
     }
 
@@ -1164,7 +1263,7 @@
     } else if (tok.pos >= 0 && tok.pos <= 50) {
       const globalIdx = getGlobalTrackIndex(tok.player, tok.pos);
       if (!SAFE_INDICES.has(globalIdx)) {
-        let captured = false;
+        const victims = [];
         for (let otherP of activePlayers) {
           if (otherP === tok.player) continue;
           if (currentMatchType === '2v2' && otherP === getPartner(tok.player)) continue;
@@ -1172,18 +1271,28 @@
           tokens[otherP].forEach(otherTok => {
             if (otherTok.pos >= 0 && otherTok.pos <= 50) {
               if (getGlobalTrackIndex(otherP, otherTok.pos) === globalIdx) {
-                otherTok.pos = -1;
-                captured = true;
+                victims.push(otherTok);
               }
             }
           });
         }
-        if (captured) {
+
+        if (victims.length > 0) {
           sfx.capture();
           bonusTurn = true;
-          setStatus(`💥 ${playerNames[currentPlayer]} ঘুঁটি কেটেছে! বাড়তি চাল!`);
+          setStatus(`💥 বোম্বলা! ${playerNames[currentPlayer]} ঘুঁটি কেটেছে — ঘরে ফিরছে...`);
+
+          // Highlight captured tokens briefly before returning slowly to base
+          victims.forEach(v => capturingTokenKeys.add(`${v.player}-${v.id}`));
           renderTokens();
-          await sleep(300);
+          await sleep(420);
+
+          victims.forEach(v => {
+            v.pos = -1;
+            capturingTokenKeys.delete(`${v.player}-${v.id}`);
+          });
+          renderTokens();
+          await sleep(680);
         }
       }
     }
@@ -1355,6 +1464,10 @@
       group.forEach((item, idx) => {
         const el = document.createElement('div');
         el.className = `token ${COLORS[item.tok.player]}`;
+
+        if (capturingTokenKeys.has(`${item.tok.player}-${item.tok.id}`)) {
+          el.classList.add('captured-anim');
+        }
 
         let offsetX = 0, offsetY = 0;
         if (len > 1 && item.tok.pos !== -1 && item.tok.pos !== 56) {
