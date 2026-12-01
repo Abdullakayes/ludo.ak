@@ -536,19 +536,39 @@
   .status-bar {
     background: var(--panel);
     border: 1px solid var(--border);
-    padding: 8px 12px;
+    padding: 9px 12px;
     border-radius: 10px;
     text-align: center;
-    font-size: 13px;
-    font-weight: 600;
+    font-size: 13.5px;
+    font-weight: 700;
     color: #e2e8f0;
-    transition: border-color 0.2s ease, background 0.2s ease;
+    transition: border-color 0.2s ease, background 0.2s ease, transform 0.2s ease;
+    line-height: 1.4;
   }
 
   .status-bar.climax {
     background: #431407;
     border-color: #f97316;
     color: #ffedd5;
+  }
+
+  .status-bar.capture-alert {
+    background: #450a0a;
+    border-color: #f87171;
+    color: #fef2f2;
+    font-size: 15px;
+    box-shadow: 0 0 16px rgba(239, 68, 68, 0.45);
+  }
+
+  .roll-big {
+    display: inline-block;
+    background: #facc15;
+    color: #0f172a;
+    font-weight: 900;
+    font-size: 17px;
+    padding: 1px 8px;
+    border-radius: 6px;
+    margin: 0 3px;
   }
 
   .footer {
@@ -759,11 +779,13 @@
 
 <script>
 (() => {
-  // --- Fast, Natural Human Voice Engine ("আতঙ্ক", "বোম্বলা", "দনের আগায় পক্কি সাধীন ভাই লক্ষী") ---
+  // --- Fast Voice & Welcome Tune Engine ---
   let soundOn = true;
   const AudioCtx = window.AudioContext || window.webkitAudioContext;
   let audioCtx = null;
   let cachedBnVoice = null;
+  let welcomePlayed = false;
+  let runningChantTimer = null;
 
   function ensureAudio() {
     if (!soundOn) return null;
@@ -807,7 +829,29 @@
     osc.stop(ctx.currentTime + duration);
   }
 
-  function speakFast(text, pitch = 1.06, rate = 1.12, interrupt = true) {
+  function playWelcomeTune() {
+    if (!soundOn) return;
+    const ctx = ensureAudio();
+    if (!ctx) return;
+    welcomePlayed = true;
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((freq, i) => {
+      const start = ctx.currentTime + i * 0.11;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, start);
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.linearRampToValueAtTime(0.09, start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.24);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + 0.25);
+    });
+  }
+
+  function speakFast(text, pitch = 1.08, rate = 1.2, interrupt = true) {
     if (!soundOn) return;
     try {
       if (!('speechSynthesis' in window)) return;
@@ -829,15 +873,39 @@
     } catch (e) {}
   }
 
+  function startRunningChantForSeconds(seconds = 3.2) {
+    if (!soundOn) return;
+    if (runningChantTimer) clearTimeout(runningChantTimer);
+    speakFast('কার ক্ষেত কেডা খাইব রে', 1.1, 1.24, true);
+    setTimeout(() => {
+      if (soundOn && 'speechSynthesis' in window) {
+        speakFast('কার ক্ষেত কেডা খাইব রে', 1.14, 1.28, false);
+      }
+    }, 1350);
+    runningChantTimer = setTimeout(() => {
+      if (runningChantTimer) clearTimeout(runningChantTimer);
+    }, seconds * 1000);
+  }
+
   const sfx = {
     roll: () => playClick(340, 0.035, 0.06),
     step: () => playClick(560, 0.045, 0.07),
-    six: () => speakFast('আতঙ্ক', 1.12, 1.16, true),
-    capture: () => speakFast('বোম্বলা', 1.16, 1.18, true),
-    packedAll: () => speakFast('দনের আগায় পক্কি সাধীন ভাই লক্ষী', 1.05, 1.04, true),
+    six: () => speakFast('আতঙ্ক', 1.14, 1.24, true),
+    capture: () => speakFast('বোম্বলা', 1.18, 1.25, true),
+    packedAll: () => speakFast('দনের আগায় পক্কি সাধীন ভাই লক্ষী', 1.06, 1.15, true),
     home: () => playClick(780, 0.1, 0.1),
     win: () => playClick(880, 0.18, 0.12)
   };
+
+  // Attempt welcome tune immediately on load and unlock on first tap if browser blocks autoplay
+  window.addEventListener('DOMContentLoaded', () => {
+    playWelcomeTune();
+  });
+  document.addEventListener('pointerdown', () => {
+    ensureAudio();
+    refreshVoices();
+    if (!welcomePlayed && soundOn) playWelcomeTune();
+  }, { once: true });
 
   document.getElementById('soundBtn').onclick = () => {
     soundOn = !soundOn;
@@ -847,6 +915,7 @@
     } else if (soundOn) {
       ensureAudio();
       refreshVoices();
+      playWelcomeTune();
     }
   };
 
@@ -958,6 +1027,7 @@
   let capturingTokenKeys = new Set();
   let announcedFinishedPlayers = new Set();
   let recentCapturesByPlayer = { 0: 0, 1: 0, 2: 0, 3: 0 };
+  let captureHighlightActive = false;
 
   document.querySelectorAll('.mode-btn').forEach(btn => {
     btn.onclick = () => {
@@ -1030,7 +1100,7 @@
       botPlayers.add(2);
       currentMatchType = '2p';
       setupBoardPlayers();
-      initGame();
+      initGame(true);
     } else if (selectedMode === 'tourney_1v1' || selectedMode === 'tourney_2v2') {
       const shuffled = [...entries].sort(() => Math.random() - 0.5);
       tourney = {
@@ -1053,7 +1123,7 @@
       playerNames = entries;
       currentMatchType = selectedMode;
       setupBoardPlayers();
-      initGame();
+      initGame(true);
     }
   };
 
@@ -1103,7 +1173,7 @@
       playerNames = [`${match.p1} (১)`, `${match.p2} (১)`, `${match.p1} (২)`, `${match.p2} (২)`];
     }
     setupBoardPlayers();
-    initGame();
+    initGame(true);
   }
 
   function setupBoardPlayers() {
@@ -1121,11 +1191,12 @@
     }
   }
 
-  function initGame() {
+  function initGame(announceRunning = false) {
     tokens = [];
     capturingTokenKeys.clear();
     announcedFinishedPlayers.clear();
     recentCapturesByPlayer = { 0: 0, 1: 0, 2: 0, 3: 0 };
+    captureHighlightActive = false;
 
     for (let p = 0; p < 4; p++) {
       const pTokens = [];
@@ -1153,6 +1224,10 @@
 
     renderTokens();
     updateUI();
+
+    if (announceRunning) {
+      startRunningChantForSeconds(3.2);
+    }
   }
 
   function getPartner(player) { return (player + 2) % 4; }
@@ -1207,7 +1282,6 @@
     );
   }
 
-  // Balanced, fierce 4-player & 2v2 fight logic
   function chooseBestBotMove(validMoves, roll) {
     let bestTok = validMoves[0];
     let bestScore = -9999;
@@ -1266,6 +1340,7 @@
   function rollDice(player) {
     ensureAudio();
     refreshVoices();
+    captureHighlightActive = false;
     isAnimating = true;
     waitingForRoll = false;
     sfx.roll();
@@ -1284,7 +1359,6 @@
 
         let rolled = Math.floor(Math.random() * 6) + 1;
 
-        // Keep 4-player and 2v2 tightly contested (হাড্ডাহাড্ডি)
         const progresses = activePlayers.map(p => ({ p, prog: getPlayerProgress(p) }));
         progresses.sort((a, b) => b.prog - a.prog);
         const leader = progresses[0];
@@ -1352,7 +1426,8 @@
     renderTokens([]);
 
     const currentPlayer = activePlayers[turnIdx];
-    let bonusTurn = (diceValue === 6);
+    const rolledForMove = diceValue;
+    let bonusTurn = (rolledForMove === 6);
 
     if (tok.pos === -1) {
       tok.pos = 0;
@@ -1360,7 +1435,7 @@
       renderTokens();
       await sleep(350);
     } else {
-      for (let s = 0; s < diceValue; s++) {
+      for (let s = 0; s < rolledForMove; s++) {
         tok.pos++;
         sfx.step();
         renderTokens();
@@ -1399,8 +1474,9 @@
           sfx.capture();
           recentCapturesByPlayer[currentPlayer] = (recentCapturesByPlayer[currentPlayer] || 0) + 1;
           bonusTurn = true;
-          const teamNote = currentMatchType === '2v2' ? ' (টিম পাল্টা মাইর!)' : '';
-          setStatus(`💥 বোম্বলা! ${playerNames[currentPlayer]} ঘুঁটি কেটেছে${teamNote} — ঘরে ফিরছে...`);
+          captureHighlightActive = true;
+          const teamNote = currentMatchType === '2v2' ? ' • টিম পাল্টা মাইর!' : '';
+          setStatusHTML(`💥 বোম্বলা! ${playerNames[currentPlayer]} কেটেছে — উঠছে <span class="roll-big">${rolledForMove}</span>${teamNote}`);
 
           victims.forEach(v => capturingTokenKeys.add(`${v.player}-${v.id}`));
           renderTokens();
@@ -1411,12 +1487,12 @@
             capturingTokenKeys.delete(`${v.player}-${v.id}`);
           });
           renderTokens();
-          await sleep(680);
+          await sleep(750);
         }
       }
     }
 
-    updateUI();
+    updateUI(captureHighlightActive);
 
     if (checkGameOver()) {
       isAnimating = false;
@@ -1523,15 +1599,16 @@
 
     diceValue = null;
     waitingForRoll = true;
-    updateUI();
+    updateUI(captureHighlightActive);
   }
 
-  function updateUI() {
+  function updateUI(keepCaptureBanner = false) {
     const currentPlayer = activePlayers[turnIdx];
     const climax = isEndgameClimax();
 
     document.getElementById('boardContainer').classList.toggle('climax', climax);
-    document.getElementById('statusBar').classList.toggle('climax', climax);
+    document.getElementById('statusBar').classList.toggle('climax', climax && !keepCaptureBanner);
+    document.getElementById('statusBar').classList.toggle('capture-alert', keepCaptureBanner);
 
     for (let p of activePlayers) {
       const card = document.getElementById(`card-${p}`);
@@ -1544,7 +1621,7 @@
       diceBtn.classList.toggle('can-roll', p === currentPlayer && waitingForRoll && !botPlayers.has(p));
     }
 
-    if (waitingForRoll) {
+    if (waitingForRoll && !keepCaptureBanner) {
       const climaxTag = climax ? '🔥 শেষের উত্তেজনা! ' : '';
       if (botPlayers.has(currentPlayer)) {
         setStatus(`${climaxTag}${playerNames[currentPlayer]} ছক্কা দিচ্ছে...`);
@@ -1560,7 +1637,17 @@
     }
   }
 
-  function setStatus(msg) { document.getElementById('statusBar').textContent = msg; }
+  function setStatus(msg) {
+    const el = document.getElementById('statusBar');
+    el.classList.remove('capture-alert');
+    el.textContent = msg;
+  }
+
+  function setStatusHTML(html) {
+    const el = document.getElementById('statusBar');
+    el.classList.add('capture-alert');
+    el.innerHTML = html;
+  }
 
   function renderTokens(movableTokens = []) {
     const layer = document.getElementById('tokenLayer');
@@ -1624,7 +1711,7 @@
   function sleep(ms) { return new Promise(res => setTimeout(res, ms)); }
 
   buildBoardCells();
-  initGame();
+  initGame(false);
 })();
 </script>
 </body>
