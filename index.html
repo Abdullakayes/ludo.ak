@@ -382,6 +382,12 @@
     padding: 4px;
     border: 3px solid var(--border);
     box-shadow: 0 10px 25px rgba(0,0,0,0.4);
+    transition: border-color 0.25s ease, box-shadow 0.25s ease;
+  }
+
+  .board-container.climax {
+    border-color: #f97316;
+    box-shadow: 0 0 22px rgba(249, 115, 22, 0.45);
   }
 
   .board {
@@ -487,12 +493,13 @@
     border: 2px solid #fff;
     box-shadow: 0 2px 5px rgba(0,0,0,0.55);
     transform: translate(-50%, -50%);
-    transition: top 0.32s ease, left 0.32s ease, transform 0.2s ease, opacity 0.3s ease;
+    transition: top 0.34s cubic-bezier(0.22, 1, 0.36, 1), left 0.34s cubic-bezier(0.22, 1, 0.36, 1), transform 0.25s ease, opacity 0.35s ease;
     pointer-events: auto;
     cursor: default;
     display: flex;
     align-items: center;
     justify-content: center;
+    will-change: top, left, transform;
   }
 
   .token::after {
@@ -509,7 +516,7 @@
   .token.blue { background: radial-gradient(circle at 30% 30%, #60a5fa, #2563eb); }
 
   .token.captured-anim {
-    transform: translate(-50%, -50%) scale(1.45) rotate(180deg);
+    transform: translate(-50%, -50%) scale(1.42) rotate(180deg);
     opacity: 0.45;
     z-index: 25;
   }
@@ -535,6 +542,13 @@
     font-size: 13px;
     font-weight: 600;
     color: #e2e8f0;
+    transition: border-color 0.2s ease, background 0.2s ease;
+  }
+
+  .status-bar.climax {
+    background: #431407;
+    border-color: #f97316;
+    color: #ffedd5;
   }
 
   .footer {
@@ -602,7 +616,7 @@
     </div>
 
     <!-- Board -->
-    <div class="board-container">
+    <div class="board-container" id="boardContainer">
       <div class="board" id="board">
         <div class="base-overlay base-red">
           <div class="base-inner">
@@ -666,15 +680,15 @@
       <div class="mode-group">
         <button class="mode-btn" data-mode="vs_bot">
           <strong>🤖 বনাম কম্পিউটার (১ প্লেয়ার)</strong>
-          <span>আপনি (লাল) বনাম কম্পিউটার (হলুদ)</span>
+          <span>আপনি (লাল) বনাম কম্পিউটার (হলুদ) — হাড্ডাহাড্ডি লড়াই</span>
         </button>
         <button class="mode-btn active" data-mode="4p">
           <strong>৪ জন প্লেয়ার (ফ্রি-ফর-অল)</strong>
-          <span>৪ বন্ধু আলাদাভাবে নিজের জন্য খেলবে</span>
+          <span>৪ বন্ধু আলাদাভাবে নিজের জন্য খেলবে — হাড্ডাহাড্ডি মাইর</span>
         </button>
         <button class="mode-btn" data-mode="2v2">
           <strong>২ জোড়া (টিম বনাম টিম)</strong>
-          <span>টিম ক (লাল + হলুদ) বনাম টিম খ (সবুজ + নীল)</span>
+          <span>টিম ক (লাল + হলুদ) বনাম টিম খ (সবুজ + নীল) — সেরা লড়াই</span>
         </button>
         <button class="mode-btn" data-mode="tourney_1v1">
           <strong>🏆 নকআউট টুর্নামেন্ট (৪ বন্ধু)</strong>
@@ -745,10 +759,11 @@
 
 <script>
 (() => {
-  // --- Voice Pronunciation ("আতঙ্ক" on 6, "বোম্বলা" on capture) + Light Clicks ---
+  // --- Fast, Natural Human Voice Engine ("আতঙ্ক", "বোম্বলা", "দনের আগায় পক্কি সাধীন ভাই লক্ষী") ---
   let soundOn = true;
   const AudioCtx = window.AudioContext || window.webkitAudioContext;
   let audioCtx = null;
+  let cachedBnVoice = null;
 
   function ensureAudio() {
     if (!soundOn) return null;
@@ -761,7 +776,23 @@
     }
   }
 
-  function playClick(freq = 500, duration = 0.05, vol = 0.08) {
+  function refreshVoices() {
+    if (!('speechSynthesis' in window)) return;
+    const voices = window.speechSynthesis.getVoices();
+    if (!voices || !voices.length) return;
+    cachedBnVoice =
+      voices.find(v => v.lang && v.lang.toLowerCase().startsWith('bn-bd')) ||
+      voices.find(v => v.lang && v.lang.toLowerCase().startsWith('bn')) ||
+      voices.find(v => v.name && /bangla|bengali/i.test(v.name)) ||
+      null;
+  }
+
+  if ('speechSynthesis' in window) {
+    refreshVoices();
+    window.speechSynthesis.onvoiceschanged = refreshVoices;
+  }
+
+  function playClick(freq = 500, duration = 0.045, vol = 0.07) {
     const ctx = ensureAudio();
     if (!ctx) return;
     const osc = ctx.createOscillator();
@@ -776,18 +807,18 @@
     osc.stop(ctx.currentTime + duration);
   }
 
-  function speakWord(text, pitch = 1.0, rate = 1.0) {
+  function speakFast(text, pitch = 1.06, rate = 1.12, interrupt = true) {
     if (!soundOn) return;
     try {
       if (!('speechSynthesis' in window)) return;
-      window.speechSynthesis.cancel();
-
+      if (!cachedBnVoice) refreshVoices();
+      if (interrupt && window.speechSynthesis.speaking) {
+        window.speechSynthesis.cancel();
+      }
       const utter = new SpeechSynthesisUtterance(text);
-      const voices = window.speechSynthesis.getVoices();
-      const bnVoice = voices.find(v => v.lang && v.lang.toLowerCase().startsWith('bn'));
-      if (bnVoice) {
-        utter.voice = bnVoice;
-        utter.lang = bnVoice.lang;
+      if (cachedBnVoice) {
+        utter.voice = cachedBnVoice;
+        utter.lang = cachedBnVoice.lang || 'bn-BD';
       } else {
         utter.lang = 'bn-BD';
       }
@@ -798,18 +829,14 @@
     } catch (e) {}
   }
 
-  if ('speechSynthesis' in window) {
-    window.speechSynthesis.getVoices();
-    window.speechSynthesis.onvoiceschanged = () => window.speechSynthesis.getVoices();
-  }
-
   const sfx = {
-    roll: () => playClick(340, 0.04, 0.07),
-    step: () => playClick(560, 0.05, 0.08),
-    six: () => speakWord('আতঙ্ক', 1.15, 0.95),
-    capture: () => speakWord('বোম্বলা', 1.2, 1.0),
-    home: () => playClick(780, 0.12, 0.12),
-    win: () => playClick(880, 0.2, 0.14)
+    roll: () => playClick(340, 0.035, 0.06),
+    step: () => playClick(560, 0.045, 0.07),
+    six: () => speakFast('আতঙ্ক', 1.12, 1.16, true),
+    capture: () => speakFast('বোম্বলা', 1.16, 1.18, true),
+    packedAll: () => speakFast('দনের আগায় পক্কি সাধীন ভাই লক্ষী', 1.05, 1.04, true),
+    home: () => playClick(780, 0.1, 0.1),
+    win: () => playClick(880, 0.18, 0.12)
   };
 
   document.getElementById('soundBtn').onclick = () => {
@@ -819,6 +846,7 @@
       window.speechSynthesis.cancel();
     } else if (soundOn) {
       ensureAudio();
+      refreshVoices();
     }
   };
 
@@ -928,6 +956,8 @@
   let tokens = [];
   let tourney = null;
   let capturingTokenKeys = new Set();
+  let announcedFinishedPlayers = new Set();
+  let recentCapturesByPlayer = { 0: 0, 1: 0, 2: 0, 3: 0 };
 
   document.querySelectorAll('.mode-btn').forEach(btn => {
     btn.onclick = () => {
@@ -982,6 +1012,7 @@
 
   document.getElementById('startGameBtn').onclick = () => {
     ensureAudio();
+    refreshVoices();
     const entries = [];
     for (let i = 0; i < 4; i++) {
       const val = document.getElementById(`in-${i}`).value.trim();
@@ -1093,6 +1124,9 @@
   function initGame() {
     tokens = [];
     capturingTokenKeys.clear();
+    announcedFinishedPlayers.clear();
+    recentCapturesByPlayer = { 0: 0, 1: 0, 2: 0, 3: 0 };
+
     for (let p = 0; p < 4; p++) {
       const pTokens = [];
       for (let t = 0; t < 4; t++) pTokens.push({ player: p, id: t, pos: -1 });
@@ -1163,27 +1197,55 @@
     return false;
   }
 
+  function getPlayerProgress(p) {
+    return tokens[p].reduce((sum, t) => sum + (t.pos < 0 ? 0 : t.pos), 0);
+  }
+
+  function isEndgameClimax() {
+    return activePlayers.some(p =>
+      tokens[p].some(t => t.pos >= 44 && t.pos < 56)
+    );
+  }
+
+  // Balanced, fierce 4-player & 2v2 fight logic
   function chooseBestBotMove(validMoves, roll) {
     let bestTok = validMoves[0];
     let bestScore = -9999;
 
+    const botProg = getPlayerProgress(2);
+    const humanProg = getPlayerProgress(0);
+    const botAhead = botProg - humanProg > 45;
+    const botAlreadyHitHard = recentCapturesByPlayer[2] >= 2;
+    const is2v2 = currentMatchType === '2v2';
+
     for (const tok of validMoves) {
       let score = 0;
       if (tok.pos === -1 && roll === 6) {
-        score += 75;
+        score += 72;
       } else {
         const nextPos = tok.pos + roll;
-        if (nextPos === 56) score += 120;
-        if (canCaptureAt(tok.player, nextPos)) score += 140;
+        if (nextPos === 56) score += 125;
+
+        if (canCaptureAt(tok.player, nextPos)) {
+          if (is2v2) {
+            score += 135;
+          } else if (botAhead || botAlreadyHitHard) {
+            score += 55;
+          } else {
+            score += 120;
+          }
+        }
+
         if (nextPos >= 0 && nextPos <= 50 && SAFE_INDICES.has(getGlobalTrackIndex(tok.player, nextPos))) {
-          score += 45;
+          score += 50;
         }
         if (tok.pos === 0 && !canCaptureAt(tok.player, nextPos)) {
           score -= 10;
         }
-        score += nextPos;
+        score += nextPos * 0.9;
       }
-      score += Math.random() * 8;
+
+      score += Math.random() * 26;
       if (score > bestScore) {
         bestScore = score;
         bestTok = tok;
@@ -1203,6 +1265,7 @@
 
   function rollDice(player) {
     ensureAudio();
+    refreshVoices();
     isAnimating = true;
     waitingForRoll = false;
     sfx.roll();
@@ -1215,16 +1278,40 @@
     const interval = setInterval(() => {
       diceBtn.textContent = DICE_FACES[Math.floor(Math.random() * 6)];
       ticks++;
-      if (ticks >= 7) {
+      if (ticks >= 6) {
         clearInterval(interval);
         diceBtn.classList.remove('dice-rolling');
-        // Consecutive 6s are NOT cancelled!
-        diceValue = Math.floor(Math.random() * 6) + 1;
+
+        let rolled = Math.floor(Math.random() * 6) + 1;
+
+        // Keep 4-player and 2v2 tightly contested (হাড্ডাহাড্ডি)
+        const progresses = activePlayers.map(p => ({ p, prog: getPlayerProgress(p) }));
+        progresses.sort((a, b) => b.prog - a.prog);
+        const leader = progresses[0];
+        const trailing = progresses[progresses.length - 1];
+
+        if (rolled === 6 && leader && leader.p === player && trailing && (leader.prog - trailing.prog) > 55 && Math.random() < 0.45) {
+          rolled = Math.floor(Math.random() * 4) + 2;
+        }
+
+        if (currentMatchType === '2v2') {
+          const teamA = getPlayerProgress(0) + getPlayerProgress(2);
+          const teamB = getPlayerProgress(1) + getPlayerProgress(3);
+          const isTeamA = (player === 0 || player === 2);
+          const aheadTeam = teamA - teamB;
+          if (rolled === 6 && ((isTeamA && aheadTeam > 75) || (!isTeamA && aheadTeam < -75)) && Math.random() < 0.4) {
+            rolled = Math.floor(Math.random() * 4) + 2;
+          }
+        }
+
+        diceValue = rolled;
         diceBtn.textContent = DICE_FACES[diceValue - 1];
+
         if (diceValue === 6) sfx.six();
+
         handleAfterRoll(player);
       }
-    }, 55);
+    }, 45);
   }
 
   function handleAfterRoll(player) {
@@ -1238,21 +1325,21 @@
       setTimeout(() => {
         isAnimating = false;
         nextTurn(false);
-      }, 950);
+      }, 850);
       return;
     }
 
     if (botPlayers.has(player)) {
       setStatus(`${playerNames[player]}-এর ${diceValue} উঠেছে${sixAlert} — চাল দিচ্ছে...`);
       const chosen = chooseBestBotMove(validMoves, diceValue);
-      setTimeout(() => executeMove(chosen), 520);
+      setTimeout(() => executeMove(chosen), 420);
       return;
     }
 
     const uniquePositions = new Set(validMoves.map(t => t.pos));
     if (uniquePositions.size === 1) {
       setStatus(`${playerNames[player]}-এর ${diceValue} উঠেছে${sixAlert}${helpingText}`);
-      setTimeout(() => executeMove(validMoves[0]), 400);
+      setTimeout(() => executeMove(validMoves[0]), 320);
     } else {
       isAnimating = false;
       setStatus(`${playerNames[player]}-এর ${diceValue} উঠেছে${sixAlert} — ঘুঁটি বাছাই করো${helpingText}`);
@@ -1271,20 +1358,26 @@
       tok.pos = 0;
       sfx.step();
       renderTokens();
-      await sleep(340);
+      await sleep(350);
     } else {
       for (let s = 0; s < diceValue; s++) {
         tok.pos++;
         sfx.step();
         renderTokens();
-        await sleep(320);
+        await sleep(340);
       }
     }
 
     if (tok.pos === 56) {
-      sfx.home();
       bonusTurn = true;
-      setStatus(`🎯 ${playerNames[tok.player]}-এর একটি ঘুঁটি ঘরে পৌঁছেছে! বাড়তি চাল!`);
+      if (isPlayerFinished(tok.player) && !announcedFinishedPlayers.has(tok.player)) {
+        announcedFinishedPlayers.add(tok.player);
+        sfx.packedAll();
+        setStatus(`🎉 ${playerNames[tok.player]} সব ঘুঁটি পাকিয়ে ফেলেছে! দনের আগায় পক্কি সাধীন ভাই লক্ষী`);
+      } else {
+        sfx.home();
+        setStatus(`🎯 ${playerNames[tok.player]}-এর একটি ঘুঁটি ঘরে পৌঁছেছে! বাড়তি চাল!`);
+      }
     } else if (tok.pos >= 0 && tok.pos <= 50) {
       const globalIdx = getGlobalTrackIndex(tok.player, tok.pos);
       if (!SAFE_INDICES.has(globalIdx)) {
@@ -1304,19 +1397,21 @@
 
         if (victims.length > 0) {
           sfx.capture();
+          recentCapturesByPlayer[currentPlayer] = (recentCapturesByPlayer[currentPlayer] || 0) + 1;
           bonusTurn = true;
-          setStatus(`💥 বোম্বলা! ${playerNames[currentPlayer]} ঘুঁটি কেটেছে — ঘরে ফিরছে...`);
+          const teamNote = currentMatchType === '2v2' ? ' (টিম পাল্টা মাইর!)' : '';
+          setStatus(`💥 বোম্বলা! ${playerNames[currentPlayer]} ঘুঁটি কেটেছে${teamNote} — ঘরে ফিরছে...`);
 
           victims.forEach(v => capturingTokenKeys.add(`${v.player}-${v.id}`));
           renderTokens();
-          await sleep(450);
+          await sleep(420);
 
           victims.forEach(v => {
             v.pos = -1;
             capturingTokenKeys.delete(`${v.player}-${v.id}`);
           });
           renderTokens();
-          await sleep(700);
+          await sleep(680);
         }
       }
     }
@@ -1433,6 +1528,11 @@
 
   function updateUI() {
     const currentPlayer = activePlayers[turnIdx];
+    const climax = isEndgameClimax();
+
+    document.getElementById('boardContainer').classList.toggle('climax', climax);
+    document.getElementById('statusBar').classList.toggle('climax', climax);
+
     for (let p of activePlayers) {
       const card = document.getElementById(`card-${p}`);
       const diceBtn = document.getElementById(`dice-${p}`);
@@ -1445,16 +1545,17 @@
     }
 
     if (waitingForRoll) {
+      const climaxTag = climax ? '🔥 শেষের উত্তেজনা! ' : '';
       if (botPlayers.has(currentPlayer)) {
-        setStatus(`${playerNames[currentPlayer]} ছক্কা দিচ্ছে...`);
+        setStatus(`${climaxTag}${playerNames[currentPlayer]} ছক্কা দিচ্ছে...`);
         setTimeout(() => {
           const stillBotTurn = activePlayers[turnIdx] === currentPlayer && waitingForRoll && !isAnimating;
           if (stillBotTurn) rollDice(currentPlayer);
-        }, 650);
+        }, 550);
       } else {
         const target = getControllablePlayer(currentPlayer);
         const extra = target !== currentPlayer ? ` (${playerNames[target]}-এর হয়ে)` : '';
-        setStatus(`${playerNames[currentPlayer]}-এর চাল${extra} — ছক্কায় চাপ দাও`);
+        setStatus(`${climaxTag}${playerNames[currentPlayer]}-এর চাল${extra} — ছক্কায় চাপ দাও`);
       }
     }
   }
